@@ -1,0 +1,2 @@
+import { moneyToMinor } from '../src/utils/money.js';
+describe('moneyToMinor', () => { test('converts decimal Kwacha precisely', () => expect(moneyToMinor('5.25')).toBe(525)); test('does not allow float imprecision or more than two decimals', () => expect(moneyToMinor('1.999')).toBeNull()); test('rejects zero and negative amounts', () => { expect(moneyToMinor('0')).toBeNull(); expect(moneyToMinor('-5')).toBeNull(); }); });

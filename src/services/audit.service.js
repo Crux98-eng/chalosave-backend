@@ -1,0 +1,2 @@
+import { AuditLog } from '../models/AuditLog.js';
+export function audit(req, eventType, description, options = {}) { return AuditLog.create({ user: req.user?._id, eventType, description, resourceType: options.resourceType, resourceId: options.resourceId?.toString(), success: options.success ?? true, metadata: options.metadata, requestId: req.id, ip: req.ip, userAgent: req.get('user-agent') }).catch(() => undefined); }
