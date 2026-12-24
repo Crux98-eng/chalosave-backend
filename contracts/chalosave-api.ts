@@ -67,7 +67,8 @@ export interface Dashboard {
 }
 export interface UserSummary { totalRecordedMinor: number; totalEntries: number; activeChallenges: number; completedChallenges: number; currency: Currency; disclaimer: string; }
 export interface Notification { _id: Id; type: string; title?: string; body?: string; data?: unknown; readAt?: ISODateString; createdAt: ISODateString; }
-export interface Group { _id: Id; name: string; description?: string; owner: Id; privacy: 'PRIVATE' | 'INVITE_ONLY'; memberSavingsVisible: boolean; createdAt: ISODateString; }
+export interface Group { _id: Id; name: string; description?: string; owner: Id | Pick<User, '_id' | 'fullName' | 'profileImageUrl'>; privacy: 'PUBLIC' | 'PRIVATE' | 'INVITE_ONLY'; memberSavingsVisible: boolean; createdAt: ISODateString; }
+export interface GroupChatMessage { _id: Id; group: Id; user: Id | Pick<User, '_id' | 'fullName' | 'profileImageUrl'>; text: string; createdAt: ISODateString; updatedAt: ISODateString; }
 
 /** Stable paths for the mobile app. Append query parameters with URLSearchParams. */
 export const routes = {
@@ -78,7 +79,15 @@ export const routes = {
   savings: { list: '/savings', detail: (id: Id) => `/savings/${id}`, correction: (id: Id) => `/savings/${id}/corrections` },
   dashboard: { home: '/dashboard', statistics: '/dashboard/statistics' },
   notifications: { list: '/notifications', readAll: '/notifications/read-all', read: (id: Id) => `/notifications/${id}/read` },
-  groups: { list: '/groups', members: (id: Id) => `/groups/${id}/members`, leave: (id: Id) => `/groups/${id}/members/me` },
+  groups: { list: '/groups', create: '/groups', discover: '/groups/discover', join: (id: Id) => `/groups/${id}/join`, members: (id: Id) => `/groups/${id}/members`, messages: (id: Id) => `/groups/${id}/messages`, leave: (id: Id) => `/groups/${id}/members/me` },
+} as const;
+
+/** Socket.IO uses the same access token as REST in `auth.token`. */
+export const groupChatEvents = {
+  join: 'group:join',
+  send: 'group:message',
+  received: 'group:message',
+  error: 'chat:error',
 } as const;
 
 /** Formats an integer API amount for a Zambian Kwacha display. */

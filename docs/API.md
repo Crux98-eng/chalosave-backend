@@ -15,7 +15,8 @@ Store `EXPO_PUBLIC_API_URL=https://<service>.onrender.com/api/v1` in the Expo ap
 | Start challenge | `POST /challenges/:id/start` | a private `UserChallenge` participation |
 | Savings | `GET /my-challenges?status=ACTIVE` and `POST /savings` | per-goal progress and a reported savings record |
 | Profile | `GET /users/me`, `GET /users/me/summary`, `PATCH /users/me` | profile, preferences, privacy, summary |
-| Community/future groups | `GET/POST /groups` | private group membership, no pooled money |
+| Community groups | `GET/POST /groups`, `GET /groups/discover`, `POST /groups/:id/join` | public groups are discoverable; private groups are invitation-only |
+| Group chat | Socket.IO `group:join` and `group:message`; `GET /groups/:id/messages` | authenticated, group-member-only live messages and history |
 
 ### Essential payloads
 
@@ -42,11 +43,29 @@ To correct a mistaken record, call `POST /savings/:id/corrections` with `{ "amou
 ### Main endpoint reference
 
 - Authentication: `POST /auth/register`, `/login`, `/refresh`, `/logout`, `/forgot-password`, `/reset-password`, `/change-password`.
-- User: `GET/PATCH/DELETE /users/me`, `GET /users/me/summary`, `POST /users/me/devices`.
+- User: `GET/PATCH/DELETE /users/me`, `GET /users/me/summary`, `POST /users/me/devices`. Deleting an account permanently removes its personal records, memberships, owned groups and group messages.
 - Challenges: `GET /challenges`, `GET /challenges/:id`, `POST /challenges/:id/start`; user participations are at `GET /my-challenges`, `POST /my-challenges/personal`, and `/:id/pause|resume|cancel|share`.
 - Savings: `POST/GET /savings`, `GET /savings/:id`, `POST /savings/:id/corrections`.
 - Insights: `GET /dashboard`, `GET /dashboard/statistics?period=daily|weekly|monthly&from=&to=`.
-- Engagement: `GET/PATCH /notifications`; `GET/POST /groups` (group savings have no wallet or pooled balance).
+- Engagement: `GET/PATCH /notifications`; `GET/POST /groups`, `GET /groups/discover`, `POST /groups/:id/join`, `GET /groups/:id/members`, `POST /groups/:id/members`, `DELETE /groups/:id/members/me`. Only group owners can add members; group savings have no wallet or pooled balance.
+- Group message history: `GET /groups/:id/messages?limit=50&before=<ISO date>` returns chronological messages and pagination metadata.
+
+### Live group chat
+
+Connect to the API with Socket.IO and send the access token as `auth: { token: accessToken }`. Join only groups where the authenticated user is a member:
+
+```js
+// In the Expo app: npm install socket.io-client
+import { io } from 'socket.io-client';
+
+const socket = io(new URL(API_URL).origin, { auth: { token: accessToken } });
+socket.emit('group:join', { groupId }, (result) => {});
+socket.emit('group:message', { groupId, text: 'Hello everyone' }, (result) => {});
+socket.on('group:message', (message) => {});
+```
+
+Messages are persisted and delivered to connected members in that group. Message text is trimmed and limited to 2,000 characters. Acknowledgements use `{ success, data }` on success and `{ success: false, message }` on failure; `chat:error` is emitted when no acknowledgement callback is supplied.
+
 - Administrators: `GET /admin/users`, `PATCH /admin/users/:id/status`, `GET /admin/stats`, `/admin/audit-logs`.
 
 Interactive OpenAPI documentation is available locally at `http://localhost:500/docs`; raw OpenAPI JSON is at `http://localhost:500/openapi.json`.
