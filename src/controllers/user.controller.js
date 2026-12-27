@@ -7,37 +7,58 @@ import { ChatMessage } from '../models/ChatMessage.js';
 import { Challenge } from '../models/Challenge.js';
 import { Notification } from '../models/Notification.js';
 import { SavingsEntry } from '../models/SavingsEntry.js';
+import { IdempotencyRecord } from '../models/IdempotencyRecord.js';
 import { audit } from '../services/audit.service.js';
 import { disconnectUserSockets } from '../realtime/groupChat.js';
 import { pageMeta, pagination } from '../utils/pagination.js';
 import { safeSearchRegex } from '../utils/regex.js';
+import { runInTransaction } from '../utils/transaction.js';
 import { ok } from '../utils/response.js';
 export async function getMe(req, res) { return ok(res, { data: { user: req.user } }); }
 export async function updateMe(req, res) { const allowed = req.validated.body; Object.assign(req.user, allowed); await req.user.save(); await audit(req, 'PROFILE_UPDATED', 'Profile updated'); return ok(res, { message: 'Profile updated', data: { user: req.user } }); }
 export async function deleteAccount(req, res) {
   const userId = req.user._id;
-  const ownedGroupIds = await Group.distinct('_id', { owner: userId });
 
-  const cleanupResults = await Promise.allSettled([
-    Group.deleteMany({ _id: { $in: ownedGroupIds } }),
-    GroupMember.deleteMany({ $or: [{ user: userId }, { group: { $in: ownedGroupIds } }] }),
-    ChatMessage.deleteMany({ $or: [{ user: userId }, { group: { $in: ownedGroupIds } }] }),
-    SavingsEntry.deleteMany({ user: userId }),
-    UserChallenge.deleteMany({ user: userId }),
-    UserAchievement.deleteMany({ user: userId }),
-    Notification.deleteMany({ user: userId }),
-    AuditLog.deleteMany({ user: userId }),
-    Challenge.updateMany({ createdBy: userId }, { $unset: { createdBy: 1 } }),
-  ]);
-  const cleanupFailure = cleanupResults.find((result) => result.status === 'rejected');
-  if (cleanupFailure) throw cleanupFailure.reason;
+  const runCleanup = async (session = null) => {
+    const sessionOpts = session ? { session } : undefined;
+    const ownedGroupIdsQuery = Group.distinct('_id', { owner: userId });
+    if (session) ownedGroupIdsQuery.session(session);
+    const ownedGroupIds = await ownedGroupIdsQuery;
 
-  const deleted = await User.findByIdAndDelete(userId);
-  if (!deleted) {
-    const error = new Error('Account not found');
-    error.statusCode = 404;
-    throw error;
-  }
+    await Group.deleteMany({ _id: { $in: ownedGroupIds } }, sessionOpts);
+    await GroupMember.deleteMany({ $or: [{ user: userId }, { group: { $in: ownedGroupIds } }] }, sessionOpts);
+    await ChatMessage.deleteMany({ $or: [{ user: userId }, { group: { $in: ownedGroupIds } }] }, sessionOpts);
+    await SavingsEntry.deleteMany({ user: userId }, sessionOpts);
+    await UserChallenge.deleteMany({ user: userId }, sessionOpts);
+    await UserAchievement.deleteMany({ user: userId }, sessionOpts);
+    await Notification.deleteMany({ user: userId }, sessionOpts);
+    await IdempotencyRecord.deleteMany({ user: userId }, sessionOpts);
+    await AuditLog.deleteMany({ user: userId }, sessionOpts);
+    await Challenge.updateMany({ createdBy: userId }, { $unset: { createdBy: 1 } }, sessionOpts);
+
+    const deleted = await User.findByIdAndDelete(userId, sessionOpts);
+    if (!deleted) {
+      const error = new Error('Account not found');
+      error.statusCode = 404;
+      throw error;
+    }
+  };
+
+  await runInTransaction(
+    (session) => runCleanup(session),
+    {
+      context: 'deleteAccount',
+      onStandaloneFallback: async () => {
+        // Standalone MongoDB fallback: lock account as PENDING_DELETION first so
+        // concurrent financial writes are blocked and repeated DELETE /users/me calls can safely resume.
+        await User.updateOne(
+          { _id: userId, status: { $in: ['ACTIVE', 'PENDING_DELETION'] } },
+          { $set: { status: 'PENDING_DELETION' }, $unset: { refreshTokens: 1 } },
+        );
+        await runCleanup(null);
+      },
+    },
+  );
 
   disconnectUserSockets(userId.toString());
   return ok(res, { message: 'Account and associated personal data permanently deleted', data: null });

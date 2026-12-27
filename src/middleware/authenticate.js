@@ -8,7 +8,14 @@ export async function authenticate(req, _res, next) {
     if (!value?.startsWith('Bearer ')) { const error = new Error('Authentication is required'); error.statusCode = 401; throw error; }
     const payload = jwt.verify(value.slice(7), env.JWT_ACCESS_SECRET);
     const user = await User.findById(payload.sub);
-    if (!user || user.status !== 'ACTIVE') { const error = new Error('Account is unavailable'); error.statusCode = 401; throw error; }
+    const isDeleteRetry = user?.status === 'PENDING_DELETION'
+      && req.method === 'DELETE'
+      && req.originalUrl === '/api/v1/users/me';
+    if (!user || (user.status !== 'ACTIVE' && !isDeleteRetry)) {
+      const error = new Error('Account is unavailable');
+      error.statusCode = 401;
+      throw error;
+    }
     req.user = user; req.auth = payload; return next();
   } catch (error) {
     if (error.name === 'JsonWebTokenError' || error.name === 'TokenExpiredError') { error.statusCode = 401; error.message = 'Invalid or expired access token'; }
