@@ -7,8 +7,22 @@ import { pageMeta, pagination } from '../utils/pagination.js';
 import { created, ok } from '../utils/response.js';
 import { applyLifecycle, progressFor } from '../services/progress.service.js';
 import { audit } from '../services/audit.service.js';
+import { safeSearchRegex } from '../utils/regex.js';
 function prepare(body) { const targetAmountMinor = moneyToMinor(body.targetAmount); if (!targetAmountMinor) { const error = new Error('Target amount must be positive with at most two decimal places'); error.statusCode = 422; throw error; } const suggestedAmountMinor = body.rules?.suggestedAmount === undefined ? undefined : moneyToMinor(body.rules.suggestedAmount); if (body.rules?.suggestedAmount !== undefined && !suggestedAmountMinor) { const error = new Error('Suggested amount must be positive'); error.statusCode = 422; throw error; } return { ...body, targetAmountMinor, rules: { ...body.rules, suggestedAmountMinor }, targetAmount: undefined }; }
-export async function listChallenges(req, res) { const { page, limit, skip } = pagination(req.query); const filter = { isActive: true, isArchived: false }; if (req.query.category) filter.category = req.query.category; if (req.query.featured === 'true') filter.isFeatured = true; if (req.query.search) filter.$or = [{ title: new RegExp(req.query.search, 'i') }, { description: new RegExp(req.query.search, 'i') }]; const [items, total] = await Promise.all([Challenge.find(filter).sort({ isFeatured: -1, createdAt: -1 }).skip(skip).limit(limit), Challenge.countDocuments(filter)]); return ok(res, { data: items, meta: pageMeta({ page, limit, total }) }); }
+export async function listChallenges(req, res) {
+  const query = req.validated?.query ?? req.query;
+  const { page, limit, skip } = pagination(query);
+  const filter = { isActive: true, isArchived: false };
+  if (query.category) filter.category = query.category;
+  if (query.featured === 'true') filter.isFeatured = true;
+  const searchRegex = safeSearchRegex(query.search);
+  if (searchRegex) filter.$or = [{ title: searchRegex }, { description: searchRegex }];
+  const [items, total] = await Promise.all([
+    Challenge.find(filter).sort({ isFeatured: -1, createdAt: -1 }).skip(skip).limit(limit),
+    Challenge.countDocuments(filter),
+  ]);
+  return ok(res, { data: items, meta: pageMeta({ page, limit, total }) });
+}
 export async function getChallenge(req, res) { const challenge = await Challenge.findOne({ _id: req.params.id, isArchived: false }); if (!challenge || (!challenge.isActive && req.user?.role === 'USER')) { const error = new Error('Challenge not found'); error.statusCode = 404; throw error; } return ok(res, { data: { challenge } }); }
 export async function createChallenge(req, res) { const challenge = await Challenge.create({ ...prepare(req.validated.body), createdBy: req.user._id }); await audit(req, 'CHALLENGE_CREATED', 'Challenge template created', { resourceId: challenge._id, resourceType: 'Challenge' }); return created(res, { message: 'Challenge created', data: { challenge } }); }
 export async function updateChallenge(req, res) { const challenge = await Challenge.findById(req.params.id); if (!challenge) { const error = new Error('Challenge not found'); error.statusCode = 404; throw error; } Object.assign(challenge, prepare(req.validated.body)); await challenge.save(); await audit(req, 'CHALLENGE_UPDATED', 'Challenge template updated', { resourceId: challenge._id, resourceType: 'Challenge' }); return ok(res, { message: 'Challenge updated', data: { challenge } }); }

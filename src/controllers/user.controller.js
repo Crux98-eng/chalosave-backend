@@ -9,6 +9,8 @@ import { Notification } from '../models/Notification.js';
 import { SavingsEntry } from '../models/SavingsEntry.js';
 import { audit } from '../services/audit.service.js';
 import { disconnectUserSockets } from '../realtime/groupChat.js';
+import { pageMeta, pagination } from '../utils/pagination.js';
+import { safeSearchRegex } from '../utils/regex.js';
 import { ok } from '../utils/response.js';
 export async function getMe(req, res) { return ok(res, { data: { user: req.user } }); }
 export async function updateMe(req, res) { const allowed = req.validated.body; Object.assign(req.user, allowed); await req.user.save(); await audit(req, 'PROFILE_UPDATED', 'Profile updated'); return ok(res, { message: 'Profile updated', data: { user: req.user } }); }
@@ -43,5 +45,47 @@ export async function deleteAccount(req, res) {
 export async function registerDevice(req, res) { const { token, platform } = req.body; if (typeof token !== 'string' || token.length < 10) { const error = new Error('A valid device token is required'); error.statusCode = 422; throw error; } req.user.deviceTokens = req.user.deviceTokens.filter((item) => item.token !== token); req.user.deviceTokens.push({ token, platform: typeof platform === 'string' ? platform : undefined }); await req.user.save(); return ok(res, { message: 'Device registered', data: null }); }
 export async function removeDevice(req, res) { req.user.deviceTokens = req.user.deviceTokens.filter((item) => item.token !== req.params.token); await req.user.save(); return ok(res, { message: 'Device removed', data: null }); }
 export async function userSummary(req, res) { const [active, completed, savings] = await Promise.all([UserChallenge.countDocuments({ user: req.user._id, status: { $in: ['ACTIVE', 'PAUSED'] } }), UserChallenge.countDocuments({ user: req.user._id, status: 'COMPLETED' }), SavingsEntry.aggregate([{ $match: { user: req.user._id, status: 'ACTIVE' } }, { $group: { _id: null, totalMinor: { $sum: '$amountMinor' }, entryCount: { $sum: 1 } } }])]); return ok(res, { data: { totalRecordedMinor: savings[0]?.totalMinor || 0, totalEntries: savings[0]?.entryCount || 0, activeChallenges: active, completedChallenges: completed, currency: 'ZMW', disclaimer: 'Recorded savings are self-reported and do not represent funds held or verified by ChaloSave.' } }); }
-export async function adminListUsers(req, res) { const page = Math.max(Number(req.query.page) || 1, 1); const limit = Math.min(Number(req.query.limit) || 20, 100); const filter = req.query.search ? { $or: [{ fullName: new RegExp(req.query.search, 'i') }, { email: new RegExp(req.query.search, 'i') }, { phone: new RegExp(req.query.search, 'i') }] } : {}; const [users, total] = await Promise.all([User.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit), User.countDocuments(filter)]); return ok(res, { data: users, meta: { page, limit, total, pages: Math.ceil(total / limit) } }); }
-export async function setUserStatus(req, res) { const user = await User.findById(req.params.id); if (!user) { const error = new Error('User not found'); error.statusCode = 404; throw error; } user.status = req.body.status; await user.save(); await audit(req, 'ADMIN_ACCOUNT_STATUS_CHANGED', `Account set to ${user.status}`, { resourceId: user._id, resourceType: 'User' }); return ok(res, { message: 'User status updated', data: { user } }); }
+export async function adminListUsers(req, res) {
+  const query = req.validated?.query ?? req.query;
+  const { page, limit, skip } = pagination(query);
+  const searchRegex = safeSearchRegex(query.search);
+  const filter = searchRegex
+    ? { $or: [{ fullName: searchRegex }, { email: searchRegex }, { phone: searchRegex }] }
+    : {};
+  const [users, total] = await Promise.all([
+    User.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
+    User.countDocuments(filter),
+  ]);
+  return ok(res, { data: users, meta: pageMeta({ page, limit, total }) });
+}
+
+export async function setUserStatus(req, res) {
+  const targetId = req.validated.params.id;
+  const nextStatus = req.validated.body.status;
+  if (req.user._id.equals(targetId)) {
+    const error = new Error('You cannot change your own account status');
+    error.statusCode = 403;
+    throw error;
+  }
+  const user = await User.findById(targetId);
+  if (!user) {
+    const error = new Error('User not found');
+    error.statusCode = 404;
+    throw error;
+  }
+  if ((user.role === 'SUPER_ADMIN' || user.role === 'ADMIN') && req.user.role !== 'SUPER_ADMIN') {
+    const error = new Error('Only a super administrator can change an administrator account status');
+    error.statusCode = 403;
+    throw error;
+  }
+  user.status = nextStatus;
+  if (nextStatus === 'SUSPENDED') {
+    user.refreshTokens.forEach((entry) => { entry.revokedAt = entry.revokedAt || new Date(); });
+  }
+  await user.save();
+  if (nextStatus === 'SUSPENDED') {
+    disconnectUserSockets(user._id.toString());
+  }
+  await audit(req, 'ADMIN_ACCOUNT_STATUS_CHANGED', `Account set to ${user.status}`, { resourceId: user._id, resourceType: 'User' });
+  return ok(res, { message: 'User status updated', data: { user } });
+}

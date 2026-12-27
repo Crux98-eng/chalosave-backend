@@ -21,8 +21,19 @@ export async function invite(req, res) {
   if (!group.owner.equals(req.user._id)) { const error = new Error('Only the group owner can add members'); error.statusCode = 403; throw error; }
   const user = await User.findOne({ _id: req.validated.body.userId, status: 'ACTIVE' });
   if (!user) { const error = new Error('Active user not found'); error.statusCode = 404; throw error; }
-  const member = await GroupMember.create({ group: group._id, user: user._id });
-  return created(res, { message: 'Member added', data: { member } });
+  const existing = await GroupMember.exists({ group: group._id, user: user._id });
+  if (existing) { const error = new Error('User is already a member of this group'); error.statusCode = 409; throw error; }
+  try {
+    const member = await GroupMember.create({ group: group._id, user: user._id });
+    return created(res, { message: 'Member added', data: { member } });
+  } catch (error) {
+    if (error.code === 11000) {
+      const conflict = new Error('User is already a member of this group');
+      conflict.statusCode = 409;
+      throw conflict;
+    }
+    throw error;
+  }
 }
 export async function join(req, res) {
   const group = await Group.findById(req.params.id);
@@ -30,8 +41,17 @@ export async function join(req, res) {
   if (group.privacy !== 'PUBLIC') { const error = new Error('This group can only be joined by invitation'); error.statusCode = 403; throw error; }
   const existing = await GroupMember.exists({ group: group._id, user: req.user._id });
   if (existing) { const error = new Error('You are already a member of this group'); error.statusCode = 409; throw error; }
-  const member = await GroupMember.create({ group: group._id, user: req.user._id });
-  return created(res, { message: 'Joined group', data: { member } });
+  try {
+    const member = await GroupMember.create({ group: group._id, user: req.user._id });
+    return created(res, { message: 'Joined group', data: { member } });
+  } catch (error) {
+    if (error.code === 11000) {
+      const conflict = new Error('You are already a member of this group');
+      conflict.statusCode = 409;
+      throw conflict;
+    }
+    throw error;
+  }
 }
 export async function messages(req, res) {
   const { page, limit, skip } = pagination(req.validated.query);

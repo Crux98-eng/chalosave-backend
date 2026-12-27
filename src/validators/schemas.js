@@ -1,7 +1,8 @@
 import { z } from 'zod';
+import { ZAMBIAN_PHONE_REGEX, normalizeZambianPhone } from '../utils/phone.js';
 const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid identifier');
 const date = z.coerce.date();
-const phone = z.string().trim().regex(/^(?:\+260|260|0)(?:95|96|97|76|77)\d{7}$/, 'Use a valid Zambian phone number');
+const phone = z.string().trim().regex(ZAMBIAN_PHONE_REGEX, 'Use a valid Zambian phone number').transform((value) => normalizeZambianPhone(value));
 const password = z.string().min(8).max(128).regex(/[A-Z]/, 'Password must include an uppercase letter').regex(/[a-z]/, 'Password must include a lowercase letter').regex(/\d/, 'Password must include a number');
 export const registerSchema = z.object({ body: z.object({ fullName: z.string().trim().min(2).max(100), email: z.string().trim().email().toLowerCase(), phone, password, dateOfBirth: date.optional(), termsAccepted: z.literal(true, { error: 'You must accept the terms and privacy policy' }) }) });
 export const loginSchema = z.object({ body: z.object({ identifier: z.string().trim().min(3), password: z.string().min(1) }) });
@@ -20,3 +21,7 @@ export const groupInviteSchema = z.object({ body: z.object({ userId: objectId })
 export const groupDiscoverSchema = z.object({ query: z.object({ page: z.coerce.number().int().min(1).optional(), limit: z.coerce.number().int().min(1).max(100).optional() }) });
 export const groupMessageQuerySchema = z.object({ params: z.object({ id: objectId }), query: z.object({ page: z.coerce.number().int().min(1).optional(), limit: z.coerce.number().int().min(1).max(100).optional(), before: date.optional() }) });
 export const idParamSchema = z.object({ params: z.object({ id: objectId }) });
+export const challengeQuerySchema = z.object({ query: z.object({ page: z.coerce.number().int().min(1).optional(), limit: z.coerce.number().int().min(1).max(100).optional(), category: z.enum(['FIXED_TARGET', 'DAILY', 'WEEKLY', 'MONTHLY', 'INCREMENTAL', 'CUSTOM', 'FUNNY', 'GROUP']).optional(), featured: z.enum(['true', 'false']).optional(), search: z.string().trim().max(100).optional() }) });
+export const adminUsersQuerySchema = z.object({ query: z.object({ page: z.coerce.number().int().min(1).optional(), limit: z.coerce.number().int().min(1).max(100).optional(), search: z.string().trim().max(100).optional() }) });
+export const adminUserStatusSchema = z.object({ params: z.object({ id: objectId }), body: z.object({ status: z.enum(['ACTIVE', 'SUSPENDED']) }) });
+export const adminAuditLogsQuerySchema = z.object({ query: z.object({ limit: z.coerce.number().int().min(1).max(100).optional() }) });
