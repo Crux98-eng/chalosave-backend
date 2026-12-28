@@ -14,7 +14,8 @@ import { pageMeta, pagination } from '../utils/pagination.js';
 import { safeSearchRegex } from '../utils/regex.js';
 import { runInTransaction } from '../utils/transaction.js';
 import { ok } from '../utils/response.js';
-export async function getMe(req, res) { return ok(res, { data: { user: req.user } }); }
+import { evaluateAccess } from '../services/access.service.js';
+export async function getMe(req, res) { return ok(res, { data: { user: req.user, access: evaluateAccess(req.user) } }); }
 export async function updateMe(req, res) { const allowed = req.validated.body; Object.assign(req.user, allowed); await req.user.save(); await audit(req, 'PROFILE_UPDATED', 'Profile updated'); return ok(res, { message: 'Profile updated', data: { user: req.user } }); }
 export async function deleteAccount(req, res) {
   const userId = req.user._id;
@@ -43,6 +44,7 @@ export async function deleteAccount(req, res) {
       throw error;
     }
   };
+  
 
   await runInTransaction(
     (session) => runCleanup(session),

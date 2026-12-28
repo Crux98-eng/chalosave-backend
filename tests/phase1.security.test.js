@@ -15,6 +15,7 @@ import { User } from '../src/models/User.js';
 import { UserChallenge } from '../src/models/UserChallenge.js';
 import { evaluateAchievements } from '../src/services/achievement.service.js';
 import { issueAccessToken } from '../src/services/auth.service.js';
+import { createTrial } from '../src/services/access.service.js';
 import { normalizeZambianPhone, zambianPhoneVariants } from '../src/utils/phone.js';
 import { escapeRegex, safeSearchRegex } from '../src/utils/regex.js';
 
@@ -38,6 +39,7 @@ async function createSeedUser({ email, phone, role = 'USER' }) {
     role,
     passwordHash: await User.hashPassword('SecurePass1'),
     termsAcceptedAt: new Date(),
+    trial: createTrial(),
   });
   return { user, accessToken: issueAccessToken(user) };
 }

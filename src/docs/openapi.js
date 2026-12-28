@@ -6,6 +6,26 @@ export const openapi = {
     securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } },
     schemas: {
       Envelope: { type: 'object', properties: { success: { type: 'boolean' }, message: { type: 'string' }, data: {} } },
+      Access: {
+        type: 'object',
+        required: ['status', 'mode', 'serverTime'],
+        properties: {
+          status: { type: 'string', enum: ['trial_active', 'trial_expired', 'subscription_active', 'no_entitlement'] },
+          mode: { type: 'string', enum: ['full_access', 'read_only'] },
+          trial: { type: 'object', nullable: true, properties: { startedAt: { type: 'string', format: 'date-time' }, endsAt: { type: 'string', format: 'date-time' } } },
+          subscription: { type: 'object', nullable: true, properties: { planId: { type: 'string' }, startsAt: { type: 'string', format: 'date-time' }, endsAt: { type: 'string', format: 'date-time' } } },
+          serverTime: { type: 'string', format: 'date-time' },
+        },
+      },
+      ReadOnlyError: {
+        type: 'object',
+        properties: {
+          success: { type: 'boolean', example: false },
+          code: { type: 'string', enum: ['TRIAL_EXPIRED', 'ACCESS_READ_ONLY'] },
+          message: { type: 'string' },
+          access: { $ref: '#/components/schemas/Access' },
+        },
+      },
       SavingsEntry: { type: 'object', required: ['userChallengeId', 'amount'], properties: { userChallengeId: { type: 'string' }, amount: { example: '5.00', description: 'Decimal amount; converted and stored as minor units' }, savedAt: { type: 'string', format: 'date-time' }, note: { type: 'string' } } },
     },
   },
@@ -17,8 +37,10 @@ export const openapi = {
         responses: { 201: { description: 'Registered' }, 409: { description: 'Duplicate account' } },
       },
     },
-    '/auth/login': { post: { summary: 'Login using email or phone', responses: { 200: { description: 'Tokens returned' } } } },
+    '/auth/login': { post: { summary: 'Login using email or phone', responses: { 200: { description: 'Tokens and current access returned' } } } },
     '/users/me': {
+      get: { summary: 'Get authenticated profile and server-evaluated access', security: [{ bearerAuth: [] }], responses: { 200: { description: 'Profile and current access returned' } } },
+      patch: { summary: 'Update permitted profile fields', security: [{ bearerAuth: [] }], responses: { 200: { description: 'Profile updated; entitlement fields are not accepted' } } },
       delete: { summary: 'Permanently delete the authenticated account and associated personal data', security: [{ bearerAuth: [] }], responses: { 200: { description: 'Account and associated data deleted' } } },
     },
     '/groups': {
@@ -52,7 +74,7 @@ export const openapi = {
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'Idempotency-Key', in: 'header' }],
         requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/SavingsEntry' } } } },
-        responses: { 201: { description: 'Recorded' }, 200: { description: 'Idempotent replay' } },
+        responses: { 201: { description: 'Recorded' }, 200: { description: 'Idempotent replay' }, 403: { description: 'Read-only access', content: { 'application/json': { schema: { $ref: '#/components/schemas/ReadOnlyError' } } } } },
       },
       get: { summary: 'List own records', security: [{ bearerAuth: [] }] },
     },

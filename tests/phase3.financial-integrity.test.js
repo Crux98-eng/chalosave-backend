@@ -15,6 +15,7 @@ import { User } from '../src/models/User.js';
 import { UserChallenge } from '../src/models/UserChallenge.js';
 import { inspectFinancialIntegrity } from '../src/scripts/checkFinancialIntegrity.js';
 import { issueAccessToken } from '../src/services/auth.service.js';
+import { createTrial } from '../src/services/access.service.js';
 import { moneyToMinor } from '../src/utils/money.js';
 
 let replSet;
@@ -29,6 +30,7 @@ async function createTestUser(label = 'user') {
     phone: `+26097${phoneCounter}`,
     passwordHash: await User.hashPassword('SecurePass1'),
     termsAcceptedAt: new Date(),
+    trial: createTrial(),
   });
   return { user, token: issueAccessToken(user) };
 }

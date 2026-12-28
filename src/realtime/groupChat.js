@@ -4,6 +4,7 @@ import { env, allowedOrigins } from '../config/env.js';
 import { GroupMember } from '../models/Group.js';
 import { ChatMessage } from '../models/ChatMessage.js';
 import { User } from '../models/User.js';
+import { writeAccessError } from '../services/access.service.js';
 import { logger } from '../utils/logger.js';
 
 let io;
@@ -74,6 +75,11 @@ export function initializeGroupChat(httpServer) {
         const membership = await GroupMember.exists({ group: groupId, user: socket.data.userId });
         if (!membership) throw clientError('You are not a member of this group', 403);
 
+        const user = await User.findById(socket.data.userId).select('+subscriptionEntitlement');
+        if (!user || user.status !== 'ACTIVE') throw clientError('Account is unavailable', 403);
+        const accessError = writeAccessError(user);
+        if (accessError) throw accessError;
+
         const message = await ChatMessage.create({ group: groupId, user: socket.data.userId, text });
         await message.populate('user', 'fullName profileImageUrl');
         const serialized = message.toJSON();
@@ -97,7 +103,12 @@ function handleEvent(socket, acknowledge, operation) {
     if (typeof acknowledge === 'function') acknowledge({ success: true, data: result });
   }).catch((error) => {
     if (!error.statusCode) logger.error({ err: error }, 'Group chat event failed');
-    const response = { success: false, message: error.statusCode ? error.message : 'Unable to process chat event' };
+    const response = {
+      success: false,
+      message: error.statusCode ? error.message : 'Unable to process chat event',
+      ...(error.code ? { code: error.code } : {}),
+      ...(error.access ? { access: error.access } : {}),
+    };
     if (typeof acknowledge === 'function') acknowledge(response);
     else socket.emit('chat:error', response);
   });

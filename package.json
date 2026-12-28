@@ -14,7 +14,8 @@
     "start": "nodemon src/server.js",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
     "test:watch": "node --experimental-vm-modules node_modules/jest/bin/jest.js --watch",
-    "seed": "node src/scripts/seed.js"
+    "seed": "node src/scripts/seed.js",
+    "migrate:trials": "node src/scripts/migrateTrials.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

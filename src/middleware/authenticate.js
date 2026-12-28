@@ -7,7 +7,7 @@ export async function authenticate(req, _res, next) {
     const value = req.headers.authorization;
     if (!value?.startsWith('Bearer ')) { const error = new Error('Authentication is required'); error.statusCode = 401; throw error; }
     const payload = jwt.verify(value.slice(7), env.JWT_ACCESS_SECRET);
-    const user = await User.findById(payload.sub);
+    const user = await User.findById(payload.sub).select('+subscriptionEntitlement');
     const isDeleteRetry = user?.status === 'PENDING_DELETION'
       && req.method === 'DELETE'
       && req.originalUrl === '/api/v1/users/me';

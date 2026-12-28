@@ -10,5 +10,11 @@ export function errorHandler(error, req, res, _next) {
     : error.code === 11000
       ? 'A record with these unique details already exists'
       : error.message;
-  return res.status(status).json({ success: false, message, ...(errors ? { errors } : {}) });
+  return res.status(status).json({
+    success: false,
+    message,
+    ...(typeof error.code === 'string' ? { code: error.code } : {}),
+    ...(error.access ? { access: error.access } : {}),
+    ...(errors ? { errors } : {}),
+  });
 }
